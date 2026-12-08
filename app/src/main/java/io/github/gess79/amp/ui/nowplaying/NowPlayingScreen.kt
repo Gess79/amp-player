@@ -36,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,6 +64,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnitType
@@ -109,6 +109,8 @@ fun NowPlayingScreen(
     val queueTracks by vm.queueTracks.collectAsStateWithLifecycle()
     val shuffleOn by vm.shuffleEnabled.collectAsStateWithLifecycle()
     val waveform by vm.waveform.collectAsStateWithLifecycle()
+    val sleepRemainingMs by vm.sleepRemainingMs.collectAsStateWithLifecycle()
+    val sleepOn = (sleepRemainingMs ?: 0L) > 0L
 
     var scrub by remember(playback.mediaId) { mutableFloatStateOf(-1f) }
     val progress = if (scrub >= 0f) scrub else {
@@ -354,18 +356,32 @@ fun NowPlayingScreen(
                         },
                     )
                     TransportButton(
-                        onClick = { vm.setSleepTimer(30) },
+                        onClick = vm::toggleSleepTimer,
                         icon = Icons.Default.Timer,
-                        contentDescription = stringResource(R.string.cd_sleep_30_min),
+                        contentDescription = stringResource(
+                            if (sleepOn) R.string.cd_sleep_timer_cancel else R.string.cd_sleep_30_min,
+                        ),
+                        tint = if (sleepOn) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = vm::resumeShuffle) {
-                        Text(stringResource(R.string.resume_round))
-                    }
-                    TextButton(onClick = { vm.setSleepTimer(0) }) {
-                        Text(stringResource(R.string.sleep_timer_off))
-                    }
+                val remaining = sleepRemainingMs
+                if (sleepOn && remaining != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.sleep_timer_remaining,
+                            formatCountdown(remaining),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                    )
                 }
             }
         Column(
@@ -405,6 +421,11 @@ fun NowPlayingScreen(
         }
         }
     }
+}
+
+private fun formatCountdown(ms: Long): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(totalSec / 60, totalSec % 60)
 }
 
 @Composable

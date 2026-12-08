@@ -45,6 +45,8 @@
     <string name="cd_add_to_playlist">Zu Playlist</string>
     <string name="cd_cover">Cover</string>
     <string name="cd_sleep_30_min">Sleep 30 Min.</string>
+    <string name="cd_sleep_timer_cancel">Sleep-Timer aus</string>
+    <string name="sleep_timer_remaining">Pause in %1$s</string>
     <string name="cd_seek">Spulen</string>
     <string name="cd_new_playlist">Neue Playlist</string>
     <string name="placeholder_em_dash">—</string>
@@ -88,7 +90,7 @@
     <string name="settings_replay_gain_limiter">Gain + Limiter</string>
     <string name="settings_replay_gain_limiter_subtitle">An: Ziel −14 LUFS, Peaks werden begrenzt (max. +12 dB). Aus: nur Gain, Peaks bleiben unter 0 dB.</string>
     <string name="settings_bluetooth_autoplay">Bluetooth-Autoplay</string>
-    <string name="settings_bluetooth_autoplay_subtitle">Startet die Wiedergabe, wenn ein gemerktes Audiogerät verbunden wird. Abspielen ohne Bluetooth bleibt am Telefonlautsprecher.</string>
+    <string name="settings_bluetooth_autoplay_subtitle">Kurz vor der Fahrt am Widget oder in der App auf Play drücken. Android startet die Wiedergabe beim Verbinden nicht von selbst. Ohne Bluetooth bleibt der Ton am Telefonlautsprecher.</string>
     <string name="settings_bluetooth_autoplay_devices">Autoplay-Geräte</string>
     <string name="settings_bluetooth_autoplay_devices_subtitle">Für jedes Bluetooth-Audiogerät festlegen, ob es die Wiedergabe starten darf.</string>
     <string name="settings_bluetooth_autoplay_devices_empty">Noch kein Audiogerät verbunden. Ein Gerät erscheint hier, sobald es sich als Musikausgang verbindet.</string>

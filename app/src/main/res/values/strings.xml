@@ -42,6 +42,8 @@
     <string name="cd_add_to_playlist">Add to playlist</string>
     <string name="cd_cover">Cover</string>
     <string name="cd_sleep_30_min">Sleep 30 min</string>
+    <string name="cd_sleep_timer_cancel">Cancel sleep timer</string>
+    <string name="sleep_timer_remaining">Pauses in %1$s</string>
     <string name="cd_seek">Seek</string>
     <string name="cd_new_playlist">New playlist</string>
     <string name="placeholder_em_dash">—</string>
@@ -83,7 +85,7 @@
     <string name="settings_replay_gain_limiter">Gain + limiter</string>
     <string name="settings_replay_gain_limiter_subtitle">On: target −14 LUFS, peaks limited (max +12 dB). Off: gain only, peaks stay under 0 dB.</string>
     <string name="settings_bluetooth_autoplay">Bluetooth autoplay</string>
-    <string name="settings_bluetooth_autoplay_subtitle">Starts playback when a remembered audio device connects. Playback without Bluetooth stays on the phone speaker.</string>
+    <string name="settings_bluetooth_autoplay_subtitle">Press Play on the widget or in the app shortly before you drive. Android does not start playback by itself when a device connects. Without Bluetooth, sound stays on the phone speaker.</string>
     <string name="settings_bluetooth_autoplay_devices">Autoplay devices</string>
     <string name="settings_bluetooth_autoplay_devices_subtitle">Choose whether each Bluetooth audio device may start playback.</string>
     <string name="settings_bluetooth_autoplay_devices_empty">No audio device yet. A device shows up here once it connects as a music output.</string>

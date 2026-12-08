@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.gess79.amp.data.db.TrackEntity
 import io.github.gess79.amp.data.library.LibraryRepository
+import io.github.gess79.amp.data.settings.UserSettings
 import io.github.gess79.amp.loudness.LoudnessRepository
 import io.github.gess79.amp.playback.PlayerController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -29,6 +31,7 @@ class NowPlayingViewModel @Inject constructor(
     private val player: PlayerController,
     private val library: LibraryRepository,
     private val loudnessRepository: LoudnessRepository,
+    settings: UserSettings,
 ) : ViewModel() {
     val playback = player.uiState
 
@@ -96,10 +99,34 @@ class NowPlayingViewModel @Inject constructor(
         player.skipToPrevious()
     }
     fun seekTo(ms: Long) = player.seekTo(ms)
-    fun resumeShuffle() = player.resumeShuffle()
     fun toggleFavorite() = player.toggleFavorite()
     fun toggleShuffle() = player.toggleShuffle()
-    fun setSleepTimer(minutes: Int) = player.setSleepTimerMinutes(minutes)
+
+    /** Milliseconds left on the sleep timer, or null when it is off. Ticks once a second. */
+    val sleepRemainingMs: StateFlow<Long?> = settings.sleepTimerEndEpochMs
+        .flatMapLatest { end ->
+            flow {
+                if (end == null) {
+                    emit(null)
+                    return@flow
+                }
+                while (true) {
+                    val left = end - System.currentTimeMillis()
+                    if (left <= 0L) {
+                        emit(null)
+                        return@flow
+                    }
+                    emit(left)
+                    delay(1_000L)
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun toggleSleepTimer() {
+        val running = (sleepRemainingMs.value ?: 0L) > 0L
+        player.setSleepTimerMinutes(if (running) 0 else 30)
+    }
 
     val shuffleEnabled: StateFlow<Boolean> = player.shuffleState
         .map { it?.shuffleEnabled == true }

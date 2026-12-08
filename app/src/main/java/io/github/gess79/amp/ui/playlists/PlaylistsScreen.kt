@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -75,6 +76,7 @@ fun PlaylistsScreen(
     val hasPlaylistFolders by vm.hasPlaylistFolders.collectAsStateWithLifecycle()
     val pickPlaylistFolder = rememberPlaylistFolderPicker(vm::addPlaylistFolder)
     val currentTrackId = playback.mediaId?.toLongOrNull()
+    val playlistListState = rememberLazyListState()
     var showCreate by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     LaunchedEffect(reselectTick) {
@@ -136,6 +138,7 @@ fun PlaylistsScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
+                    state = playlistListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {

@@ -97,8 +97,6 @@ class PlaybackService : MediaLibraryService() {
         private const val BOOTSTRAP_CHANNEL_ID = "amp_playback"
         /** Car head units often finish A2DP/AVRCP after the first device-added event. */
         private const val BT_SETTLE_MS = 1_800L
-        private const val BT_PLAY_RETRY_MS = 3_000L
-        private const val BT_PLAY_RETRY_COUNT = 24
         private const val BT_SPEAKER_GUARD_MS = 700L
         /** Head units often send STOP ~100ms after we load the next shuffle item. */
         private const val IGNORE_REMOTE_STOP_MS = 2_500L
@@ -136,6 +134,14 @@ class PlaybackService : MediaLibraryService() {
      * music output connects, so the next connection may auto-start.
      */
     private var pauseBlocksPlayRetries = false
+    /**
+     * This Bluetooth connection already produced sound. Do not call play() again
+     * just because another app took focus. Cleared when the music output
+     * disconnects or a new one connects, so the next connection may auto-start.
+     */
+    private var playedThisConnection = false
+    /** One automatic play() per connection. A denied focus is not asked again. */
+    private var autoplayAttemptedThisConnection = false
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var btResumeJob: Job? = null
     private var lastA2dpAddedElapsed = 0L
@@ -150,7 +156,6 @@ class PlaybackService : MediaLibraryService() {
      * (seen with Coma: ~136s wiped to 0 on a brief onCreate/onDestroy cycle).
      */
     private var anchoredPositionMs: Long = 0L
-    private var btPlayRetryJob: Job? = null
     /** Set only for a Bluetooth-triggered start. Manual play leaves this false. */
     private var autoplayArmed = false
     private var speakerGuardJob: Job? = null
@@ -303,12 +308,10 @@ class PlaybackService : MediaLibraryService() {
                         // Kick only once playback is really requested. Doing it earlier,
                         // while focus is still denied, never reaches the car.
                         armA2dpKick("play-when-ready")
-                        btPlayRetryJob?.cancel()
                     }
                     reattachingAudio -> { /* pause/play bounce to bind A2DP; not a user pause */ }
                     reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> {
                         pauseBlocksPlayRetries = true
-                        btPlayRetryJob?.cancel()
                         btResumeJob?.cancel()
                         if (expectLocalUserPause) {
                             expectLocalUserPause = false
@@ -322,14 +325,10 @@ class PlaybackService : MediaLibraryService() {
                         setResumeOnBluetooth(true)
                     }
                     reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> {
-                        // Head unit often holds focus for a while after A2DP connects.
-                        // play() stays false; keep retrying instead of rebinding a dead route.
+                        // One attempt per connection. A denied focus is not asked again,
+                        // and another app taking the sound must not be grabbed back.
                         AmpLog.i("Playback", "audio focus holders ${audioActivitySnapshot()}")
-                        if (pauseBlocksPlayRetries || userPausedPlayback) {
-                            AmpLog.i("Playback", "BT play retry skipped, playback was paused")
-                        } else if (resumeOnBluetooth) {
-                            scheduleA2dpPlayRetries()
-                        }
+                        AmpLog.i("Playback", "BT play not retried, focus lost")
                     }
                 }
             }
@@ -341,9 +340,9 @@ class PlaybackService : MediaLibraryService() {
                         "audioSession=${exo.audioSessionId} track=${queue?.currentTrackId}",
                 )
                 if (isPlaying) {
+                    playedThisConnection = true
                     userPausedPlayback = false
                     setResumeOnBluetooth(true)
-                    btPlayRetryJob?.cancel()
                     armA2dpKick("is-playing")
                     if (autoplayArmed) schedulePhoneSpeakerGuard()
                 }
@@ -384,14 +383,12 @@ class PlaybackService : MediaLibraryService() {
                     "suppression=${suppressionName(playbackSuppressionReason)} " +
                         "isPlaying=${exo.isPlaying} ${audioActivitySnapshot()}",
                 )
+                // A call ducks with playWhenReady left true. Another app sets it false;
+                // that must not become a fresh play().
                 if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
-                    (exo.playWhenReady || resumeOnBluetooth)
+                    (exo.playWhenReady || exo.isPlaying)
                 ) {
-                    if (pauseBlocksPlayRetries && !exo.playWhenReady) {
-                        AmpLog.i("Playback", "BT settle skipped, playback was paused (suppression-cleared)")
-                    } else {
-                        scheduleBluetoothAudioSettle("suppression-cleared")
-                    }
+                    scheduleBluetoothAudioSettle("suppression-cleared")
                 }
             }
 
@@ -447,15 +444,11 @@ class PlaybackService : MediaLibraryService() {
                 "Playback",
                 "resumeOnBluetooth restored=$resumeOnBluetooth a2dp=$a2dp autoplay=$permitted",
             )
-            val play = resumeOnBluetooth && a2dp && permitted
-            if (play) {
-                autoplayArmed = true
-                ensureForegroundBootstrap("startup-a2dp-play")
-            }
             if (userSettings.resumeShuffle.first()) {
-                playbackMutex.withLock { restoreShuffleIfPossibleLocked(play = play) }
+                playbackMutex.withLock { restoreShuffleIfPossibleLocked(play = false) }
             }
-            if (resumeOnBluetooth) maybeResumeExistingBluetooth()
+            // One play, after the settle wait. Do not call play() while the queue is still loading.
+            if (resumeOnBluetooth && a2dp && permitted) maybeResumeExistingBluetooth()
         }
         startPersistLoop()
         observeSleepTimer()
@@ -573,7 +566,6 @@ class PlaybackService : MediaLibraryService() {
         sleepJob?.cancel()
         persistJob?.cancel()
         btResumeJob?.cancel()
-        btPlayRetryJob?.cancel()
         widgetUpdater.setPlaying(false)
         serviceScope.cancel()
         mediaLibrarySession?.release()
@@ -647,6 +639,7 @@ class PlaybackService : MediaLibraryService() {
                 }
                 lastA2dpAddedElapsed = SystemClock.elapsedRealtime()
                 a2dpKickDone = false
+                playedThisConnection = false
                 serviceScope.launch {
                     val connected = BluetoothMediaRoute(this@PlaybackService).connectedBluetoothMedia()
                     if (connected.isNotEmpty()) userSettings.rememberAutoplayDevices(connected)
@@ -669,8 +662,9 @@ class PlaybackService : MediaLibraryService() {
                 if (bt.isEmpty()) return
                 if (removedDevices.any { it.isA2dpOutput() }) {
                     a2dpKickDone = false
+                    playedThisConnection = false
+                    autoplayAttemptedThisConnection = false
                     pauseBlocksPlayRetries = false
-                    btPlayRetryJob?.cancel()
                     btResumeJob?.cancel()
                 }
                 AmpLog.i(
@@ -755,11 +749,21 @@ class PlaybackService : MediaLibraryService() {
                     AmpLog.i("Playback", "BT settle skipped, autoplay not permitted ($reason)")
                     return
                 }
-                if (pauseBlocksPlayRetries || userPausedPlayback) {
-                    AmpLog.i("Playback", "BT resume skipped, playback was paused ($reason)")
+                if (pauseBlocksPlayRetries || userPausedPlayback || playedThisConnection ||
+                    autoplayAttemptedThisConnection
+                ) {
+                    val why = when {
+                        playedThisConnection && !pauseBlocksPlayRetries && !userPausedPlayback ->
+                            "this connection already played"
+                        autoplayAttemptedThisConnection && !pauseBlocksPlayRetries && !userPausedPlayback ->
+                            "already attempted"
+                        else -> "playback was paused"
+                    }
+                    AmpLog.i("Playback", "BT resume skipped, $why ($reason)")
                     return
                 }
                 AmpLog.i("Playback", "BT resume → play")
+                autoplayAttemptedThisConnection = true
                 autoplayArmed = true
                 ensureForegroundBootstrap("bt-resume")
                 if (exo.mediaItemCount == 0) {
@@ -770,53 +774,9 @@ class PlaybackService : MediaLibraryService() {
                 logAudioFocusResult("bt-resume", exo)
                 if (!exo.playWhenReady && !exo.isPlaying) {
                     AmpLog.w("Playback", "BT resume playWhenReady still false")
-                    scheduleA2dpPlayRetries()
                 }
             }
             else -> AmpLog.i("Playback", "BT settle skipped (paused by user)")
-        }
-    }
-
-    /**
-     * Focus stays denied for a long time on some head units (this morning: still
-     * false 5s after connect, widget play only succeeded ~65s later). Keep asking.
-     */
-    private fun scheduleA2dpPlayRetries() {
-        if (btPlayRetryJob?.isActive == true) return
-        btPlayRetryJob = serviceScope.launch {
-            repeat(BT_PLAY_RETRY_COUNT) { attempt ->
-                delay(BT_PLAY_RETRY_MS)
-                if (!isActive || pauseBlocksPlayRetries || userPausedPlayback || !resumeOnBluetooth) {
-                    return@launch
-                }
-                if (!autoplayMayStart()) {
-                    AmpLog.i("Playback", "BT play retry stopped, autoplay not permitted")
-                    return@launch
-                }
-                if (!hasA2dpOutput()) return@launch
-                val exo = exoPlayer ?: return@launch
-                if (exo.isPlaying || exo.playWhenReady) {
-                    armA2dpKick("retry-already-playing")
-                    return@launch
-                }
-                AmpLog.i("Playback", "BT play retry ${attempt + 1}/$BT_PLAY_RETRY_COUNT")
-                playbackMutex.withLock {
-                    val player = exoPlayer ?: return@withLock
-                    if (player.isPlaying || player.playWhenReady ||
-                        userPausedPlayback || pauseBlocksPlayRetries
-                    ) {
-                        return@withLock
-                    }
-                    autoplayArmed = true
-                    if (player.mediaItemCount == 0) {
-                        restoreShuffleIfPossibleLocked(play = true)
-                    } else {
-                        player.play()
-                    }
-                    logAudioFocusResult("retry-${attempt + 1}", player)
-                }
-            }
-            AmpLog.w("Playback", "BT play retries exhausted")
         }
     }
 
@@ -937,7 +897,6 @@ class PlaybackService : MediaLibraryService() {
             AmpLog.w("Playback", "BT autoplay stayed on phone speaker → pause")
             playbackMutex.withLock {
                 autoplayArmed = false
-                btPlayRetryJob?.cancel()
                 exoPlayer?.pause()
             }
         }

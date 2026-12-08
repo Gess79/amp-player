@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
@@ -57,6 +58,7 @@ fun DirectoriesScreen(
     val loudnessScan by vm.loudnessScan.collectAsStateWithLifecycle()
     val replayGainEnabled by vm.replayGainEnabled.collectAsStateWithLifecycle()
     val currentTrackId = playback.mediaId?.toLongOrNull()
+    val directoryListState = rememberLazyListState()
 
     BackHandler(enabled = selected != null) { vm.selectDirectory(null) }
 
@@ -86,7 +88,7 @@ fun DirectoriesScreen(
                 onRefresh = vm::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = directoryListState, modifier = Modifier.fillMaxSize()) {
                     items(directories, key = { it }) { dir ->
                         Row(
                             modifier = Modifier
